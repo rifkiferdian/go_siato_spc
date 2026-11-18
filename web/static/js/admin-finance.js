@@ -1,38 +1,120 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const confirmationForms = [...document.querySelectorAll("form[data-confirm], form[action$='/delete']")];
+  const confirmationForms = [...new Set([
+    ...document.querySelectorAll("form[data-confirm], form[action$='/delete']"),
+    ...[...document.querySelectorAll("button[data-confirm]")].map((button) => button.form).filter(Boolean)
+  ])];
   confirmationForms.forEach((form) => {
     form.addEventListener("submit", async (event) => {
       if (form.dataset.confirmed === "true") return;
       event.preventDefault();
       event.stopImmediatePropagation();
+	  const submitter = event.submitter;
 
       const legacyConfirmation = form.getAttribute("onsubmit")?.match(/confirm\(['\"](.+?)['\"]\)/)?.[1];
-      const message = form.dataset.confirm || legacyConfirmation || "Data yang dipilih akan dihapus secara permanen.";
+	  const message = submitter?.dataset.confirm || form.dataset.confirm || legacyConfirmation || "Data yang dipilih akan dihapus secara permanen.";
+	  const requireReason = form.dataset.reasonRequired === "true";
       if (typeof window.Swal === "undefined") {
-        if (window.confirm(message)) form.submit();
+		if (window.confirm(message)) {
+		  if (requireReason) {
+			const reason = window.prompt("Alasan tindakan ini wajib diisi:");
+			if (!reason?.trim()) return;
+			const input = document.createElement("input");
+			input.type = "hidden";
+			input.name = "reason";
+			input.value = reason.trim();
+			form.append(input);
+		  }
+		  form.dataset.confirmed = "true";
+		  submitter && form.requestSubmit ? form.requestSubmit(submitter) : form.submit();
+		}
         return;
       }
 
       const result = await window.Swal.fire({
-        title: form.dataset.confirmTitle || "Hapus data?",
+		title: submitter?.dataset.confirmTitle || form.dataset.confirmTitle || "Hapus data?",
         text: message,
         icon: "warning",
         showCancelButton: true,
-        confirmButtonText: form.dataset.confirmButton || "Ya, hapus",
+		confirmButtonText: submitter?.dataset.confirmButton || form.dataset.confirmButton || "Ya, hapus",
         cancelButtonText: "Batal",
-        confirmButtonColor: "#dc2626",
+		confirmButtonColor: submitter?.dataset.confirmColor || form.dataset.confirmColor || "#7c3aed",
         cancelButtonColor: "#64748b",
         reverseButtons: true,
         focusCancel: true,
+		input: requireReason ? "textarea" : undefined,
+		inputLabel: requireReason ? "Alasan tindakan" : undefined,
+		inputPlaceholder: requireReason ? "Tuliskan alasan secara singkat..." : undefined,
+		inputValidator: requireReason ? (value) => !value?.trim() && "Alasan wajib diisi." : undefined,
         customClass: { popup: "siato-swal-popup" }
       });
 
       if (result.isConfirmed) {
+		if (requireReason) {
+		  const input = document.createElement("input");
+		  input.type = "hidden";
+		  input.name = "reason";
+		  input.value = result.value.trim();
+		  form.append(input);
+		}
         form.dataset.confirmed = "true";
-        form.submit();
+		submitter && form.requestSubmit ? form.requestSubmit(submitter) : form.submit();
       }
     }, true);
   });
+
+  const assignmentForm = document.querySelector("#generate-batch");
+  if (assignmentForm) {
+    const checkboxes = [...document.querySelectorAll('input[name="selected_student_ids"][form="generate-batch"]')];
+    const studentOutput = assignmentForm.querySelector("[data-selected-students]");
+    const invoiceOutput = assignmentForm.querySelector("[data-selected-invoices]");
+    const totalOutput = assignmentForm.querySelector("[data-selected-total]");
+    const refreshAssignmentPreview = () => {
+      const selected = checkboxes.filter((checkbox) => checkbox.checked).length;
+      const schedules = Number(invoiceOutput?.dataset.schedules || 0);
+      const scheduleAmount = Number(totalOutput?.dataset.scheduleAmount || 0);
+      if (studentOutput) studentOutput.textContent = String(selected);
+      if (invoiceOutput) invoiceOutput.textContent = String(selected * schedules);
+      if (totalOutput) totalOutput.textContent = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(selected * scheduleAmount);
+    };
+    checkboxes.forEach((checkbox) => checkbox.addEventListener("change", refreshAssignmentPreview));
+    refreshAssignmentPreview();
+  }
+
+  const individualCombinedButton = document.querySelector("[data-individual-combined-submit]");
+  if (individualCombinedButton?.form) {
+    const form = individualCombinedButton.form;
+    const policy = form.querySelector('select[name="billing_policy_id"]');
+    const status = form.querySelector('select[name="status"]');
+    const countOutput = form.querySelector("[data-individual-invoice-count]");
+    const totalOutput = form.querySelector("[data-individual-invoice-total]");
+    const help = form.querySelector("[data-individual-invoice-help]");
+    const refreshIndividualPreview = () => {
+      const option = policy?.selectedOptions?.[0];
+      const count = Number(option?.dataset.scheduleCount || 0);
+      const amount = Number(option?.dataset.scheduleAmount || 0);
+	  const policyIsActive = option?.dataset.isActive === "true";
+      const isActive = !status || status.value === "ACTIVE";
+      if (countOutput) countOutput.textContent = String(count);
+      if (totalOutput) totalOutput.textContent = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount);
+	  individualCombinedButton.disabled = count === 0 || !isActive || !policyIsActive;
+      individualCombinedButton.classList.toggle("cursor-not-allowed", individualCombinedButton.disabled);
+      individualCombinedButton.classList.toggle("opacity-50", individualCombinedButton.disabled);
+      if (help) {
+        help.textContent = !policy?.value
+          ? "Pilih kebijakan pembayaran untuk melihat pratinjau."
+		  : !policyIsActive
+		    ? "Kebijakan pembayaran tidak aktif."
+		    : count === 0
+            ? "Kebijakan belum mempunyai jadwal pembayaran."
+            : !isActive
+              ? "Ubah status menjadi Aktif untuk langsung membuat tagihan."
+              : `${count} tagihan akan langsung dibuat sesuai jadwal pembayaran.`;
+      }
+    };
+    policy?.addEventListener("change", refreshIndividualPreview);
+    status?.addEventListener("change", refreshIndividualPreview);
+    refreshIndividualPreview();
+  }
 
   const dropdowns = [...document.querySelectorAll("[data-admin-dropdown]")];
   document.addEventListener("click", (event) => {
@@ -49,13 +131,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (count) count.remove();
     const label = document.querySelector("[data-unread-label]");
     if (label) label.textContent = "Semua sudah dibaca";
-  });
-
-  const groups = [...document.querySelectorAll("[data-sidebar-group]")];
-  groups.forEach((group, index) => {
-    const key = `siato-sidebar-${index}`;
-    if (localStorage.getItem(key) === "open") group.open = true;
-    group.addEventListener("toggle", () => localStorage.setItem(key, group.open ? "open" : "closed"));
   });
 
   const currentPath = window.location.pathname;

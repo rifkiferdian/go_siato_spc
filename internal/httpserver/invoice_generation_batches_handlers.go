@@ -379,7 +379,7 @@ func (h invoiceGenerationBatchesHandlers) buildPreview(c *gin.Context, ids []int
 func (h invoiceGenerationBatchesHandlers) nextSequence(c *gin.Context) int {
 	prefix := fmt.Sprintf("INV-%d-", time.Now().Year())
 	var n int
-	_ = h.db.QueryRowContext(c.Request.Context(), `SELECT COUNT(*) FROM student_invoices WHERE invoice_number LIKE ?`, prefix+"%").Scan(&n)
+	_ = h.db.QueryRowContext(c.Request.Context(), `SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(invoice_number,'-',-1) AS UNSIGNED)),0) FROM student_invoices WHERE invoice_number LIKE ?`, prefix+"%").Scan(&n)
 	return n + 1
 }
 func (h invoiceGenerationBatchesHandlers) options(c *gin.Context, q string) []billingPolicyOption {

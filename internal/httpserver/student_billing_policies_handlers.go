@@ -23,6 +23,13 @@ type studentBillingPolicyItem struct {
 	NIM, StudentName, ProgramCode, CategoryName, PolicyCode, PolicyName, PeriodCode, AssignmentType, AssignmentLabel, BaseAmount, EffectiveAmount, Status, StatusLabel, AssignedAt, ApprovedBy string
 }
 type studentBillingPolicyMetrics struct{ Total, Active, Automatic, Manual int }
+type studentBillingPolicyOption struct {
+	ID                            int64
+	Label                         string
+	ScheduleCount                 int
+	ScheduleAmount, ScheduleTotal string
+	IsActive                      bool
+}
 type studentBillingPolicyForm struct {
 	ID                                                                              int64
 	StudentID, PolicyID, EffectiveAmount, AssignmentType, Status, AssignedAt, Notes string
@@ -108,6 +115,119 @@ func (h studentBillingPoliciesHandlers) create(c *gin.Context) {
 		return
 	}
 	c.Redirect(303, "/student-billing-policies?result=created")
+}
+
+func (h studentBillingPoliciesHandlers) createWithInvoices(c *gin.Context) {
+	p := auth.CurrentPrincipal(c)
+	if !validSessionCSRF(p, c.PostForm("csrf_token")) {
+		c.AbortWithStatus(403)
+		return
+	}
+	f := studentBillingPolicyFormFromRequest(c)
+	if msg := h.validate(c, f, 0); msg != "" {
+		h.renderForm(c, 422, "Tambah Penetapan Mahasiswa", f, msg)
+		return
+	}
+	if f.Status != "ACTIVE" {
+		h.renderForm(c, 422, "Tambah Penetapan Mahasiswa", f, "Tagihan hanya dapat langsung dibuat untuk penetapan berstatus Aktif.")
+		return
+	}
+
+	type schedule struct {
+		ID          int64
+		Sequence    int
+		Description string
+		Amount      float64
+		Due         time.Time
+	}
+	policyID := parsePositiveID(f.PolicyID)
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,sequence_no,description,amount,due_date FROM billing_policy_schedules WHERE billing_policy_id=? ORDER BY sequence_no`, policyID)
+	if err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	schedules := []schedule{}
+	for rows.Next() {
+		var item schedule
+		if err = rows.Scan(&item.ID, &item.Sequence, &item.Description, &item.Amount, &item.Due); err != nil {
+			rows.Close()
+			c.AbortWithError(500, err)
+			return
+		}
+		schedules = append(schedules, item)
+	}
+	rows.Close()
+	if len(schedules) == 0 {
+		h.renderForm(c, 422, "Tambah Penetapan Mahasiswa", f, "Kebijakan belum memiliki jadwal pembayaran. Tambahkan jadwal sebelum membuat tagihan.")
+		return
+	}
+	var academicPeriodID, chargeTypeID int64
+	if err = h.db.QueryRowContext(c.Request.Context(), `SELECT academic_period_id,charge_type_id FROM billing_policies WHERE id=? AND is_active=1`, policyID).Scan(&academicPeriodID, &chargeTypeID); err != nil {
+		h.renderForm(c, 422, "Tambah Penetapan Mahasiswa", f, "Kebijakan pembayaran tidak ditemukan atau tidak aktif.")
+		return
+	}
+
+	tx, err := h.db.BeginTx(c.Request.Context(), nil)
+	if err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	defer tx.Rollback()
+	var approved any
+	if f.AssignmentType == "MANUAL" {
+		approved = p.UserID
+	}
+	assignment, err := tx.ExecContext(c.Request.Context(), `INSERT INTO student_billing_policies(student_id,billing_policy_id,effective_amount,assignment_type,status,approved_by_id,assigned_at,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, f.StudentID, policyID, f.EffectiveAmount, f.AssignmentType, f.Status, approved, f.AssignedAt, nullableString(f.Notes))
+	if err != nil {
+		_ = tx.Rollback()
+		h.renderForm(c, 422, "Tambah Penetapan Mahasiswa", f, "Penetapan gagal dibuat. Periksa kembali mahasiswa dan kebijakan yang dipilih.")
+		return
+	}
+	assignmentID, _ := assignment.LastInsertId()
+	batch, err := tx.ExecContext(c.Request.Context(), `INSERT INTO invoice_generation_batches(batch_number,academic_period_id,status,total_candidates,total_created,total_skipped,total_failed,total_amount,initiated_by_id,started_at) VALUES(?,?,'PROCESSING',?,0,0,0,0,?,UTC_TIMESTAMP(6))`, newInvoiceBatchNumber(), academicPeriodID, len(schedules), p.UserID)
+	if err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	batchID, _ := batch.LastInsertId()
+	prefix := fmt.Sprintf("INV-%d-", time.Now().Year())
+	var next int
+	if err = tx.QueryRowContext(c.Request.Context(), `SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(invoice_number,'-',-1) AS UNSIGNED)),0) FROM student_invoices WHERE invoice_number LIKE ?`, prefix+"%").Scan(&next); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	next++
+	var total float64
+	today := time.Now().Truncate(24 * time.Hour)
+	studentID := parsePositiveID(f.StudentID)
+	for _, item := range schedules {
+		status := "UNPAID"
+		if item.Due.Before(today) {
+			status = "OVERDUE"
+		}
+		number := fmt.Sprintf("INV-%d-%04d", time.Now().Year(), next)
+		next++
+		invoice, execErr := tx.ExecContext(c.Request.Context(), `INSERT INTO student_invoices(invoice_number,student_id,academic_period_id,charge_type_id,student_billing_policy_id,billing_policy_schedule_id,sequence_no,description,original_amount,discount_amount,penalty_amount,final_amount,paid_amount,due_date,status,source_type,created_at,updated_at,version,invoice_generation_batch_id) VALUES(?,?,?,?,?,?,?,?,?,0,0,?,0,?,?,'AUTOMATIC',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),1,?)`, number, studentID, academicPeriodID, chargeTypeID, assignmentID, item.ID, item.Sequence, item.Description, item.Amount, item.Amount, item.Due, status, batchID)
+		if execErr != nil {
+			c.AbortWithError(500, execErr)
+			return
+		}
+		invoiceID, _ := invoice.LastInsertId()
+		if _, err = tx.ExecContext(c.Request.Context(), `INSERT INTO invoice_generation_batch_items(invoice_generation_batch_id,student_billing_policy_id,billing_policy_schedule_id,student_invoice_id,status,proposed_amount,message,created_at) VALUES(?,?,?,?,'CREATED',?,'Tagihan berhasil dibuat bersama penetapan mahasiswa.',UTC_TIMESTAMP(6))`, batchID, assignmentID, item.ID, invoiceID, item.Amount); err != nil {
+			c.AbortWithError(500, err)
+			return
+		}
+		total += item.Amount
+	}
+	if _, err = tx.ExecContext(c.Request.Context(), `UPDATE invoice_generation_batches SET status='COMPLETED',total_created=?,total_amount=?,completed_at=UTC_TIMESTAMP(6) WHERE id=?`, len(schedules), total, batchID); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	c.Redirect(303, fmt.Sprintf("/invoice-generation-batches/%d?status=created-individual", batchID))
 }
 func (h studentBillingPoliciesHandlers) editForm(c *gin.Context) {
 	f, err := h.find(c, c.Param("id"))
@@ -289,27 +409,32 @@ func (h studentBillingPoliciesHandlers) studentOptions(c *gin.Context) []billing
 	}
 	return out
 }
-func (h studentBillingPoliciesHandlers) policyOptions(c *gin.Context) []billingPolicyOption {
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,CONCAT(code,' - ',name,' - Rp ',FORMAT(total_amount,0)) FROM billing_policies ORDER BY is_active DESC,created_at DESC,name`)
+func (h studentBillingPoliciesHandlers) policyOptions(c *gin.Context) []studentBillingPolicyOption {
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT bp.id,CONCAT(bp.code,' - ',bp.name,' - Rp ',FORMAT(bp.total_amount,0)),COUNT(bps.id),COALESCE(SUM(bps.amount),0),bp.is_active FROM billing_policies bp LEFT JOIN billing_policy_schedules bps ON bps.billing_policy_id=bp.id GROUP BY bp.id,bp.code,bp.name,bp.total_amount,bp.is_active,bp.created_at ORDER BY bp.is_active DESC,bp.created_at DESC,bp.name`)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	out := []billingPolicyOption{}
+	out := []studentBillingPolicyOption{}
 	for rows.Next() {
-		var x billingPolicyOption
-		if rows.Scan(&x.ID, &x.Label) == nil {
+		var x studentBillingPolicyOption
+		var amount float64
+		if rows.Scan(&x.ID, &x.Label, &x.ScheduleCount, &amount, &x.IsActive) == nil {
+			x.ScheduleAmount = fmt.Sprintf("%.2f", amount)
+			x.ScheduleTotal = formatRupiah(amount)
 			out = append(out, x)
 		}
 	}
 	return out
 }
 func (h studentBillingPoliciesHandlers) renderForm(c *gin.Context, status int, title string, f studentBillingPolicyForm, message string) {
-	data := h.baseData(auth.CurrentPrincipal(c), title)
+	p := auth.CurrentPrincipal(c)
+	data := h.baseData(p, title)
 	data["Form"] = f
 	data["Students"] = h.studentOptions(c)
 	data["Policies"] = h.policyOptions(c)
 	data["IsEdit"] = f.ID > 0
+	data["CanGenerateInvoices"] = p.HasRole("Super Admin") || p.HasPermission("student-invoices.generate")
 	data["Error"] = message
 	c.Header("Cache-Control", "no-store")
 	c.HTML(status, "student-billing-policies/form.html", data)

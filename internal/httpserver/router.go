@@ -132,6 +132,7 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	studentBillingPolicies.GET("", auth.RequirePermission("student-billing-policies.view"), studentBillingPoliciesHTTP.index)
 	studentBillingPolicies.GET("/create", auth.RequirePermission("student-billing-policies.create"), studentBillingPoliciesHTTP.createForm)
 	studentBillingPolicies.POST("/create", auth.RequirePermission("student-billing-policies.create"), studentBillingPoliciesHTTP.create)
+	studentBillingPolicies.POST("/create-with-invoices", auth.RequirePermission("student-billing-policies.create"), auth.RequirePermission("student-invoices.generate"), studentBillingPoliciesHTTP.createWithInvoices)
 	studentBillingPolicies.GET("/:id/edit", auth.RequirePermission("student-billing-policies.update"), studentBillingPoliciesHTTP.editForm)
 	studentBillingPolicies.POST("/:id/edit", auth.RequirePermission("student-billing-policies.update"), studentBillingPoliciesHTTP.update)
 	studentBillingPolicies.POST("/:id/delete", auth.RequirePermission("student-billing-policies.delete"), studentBillingPoliciesHTTP.delete)
@@ -140,6 +141,7 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	studentBillingPolicyBatches.GET("", auth.RequirePermission("student-billing-policy-batches.view"), studentBillingPolicyBatchesHTTP.index)
 	studentBillingPolicyBatches.GET("/create", auth.RequirePermission("student-billing-policy-batches.create"), studentBillingPolicyBatchesHTTP.createForm)
 	studentBillingPolicyBatches.POST("/generate", auth.RequirePermission("student-billing-policy-batches.create"), studentBillingPolicyBatchesHTTP.generate)
+	studentBillingPolicyBatches.POST("/generate-with-invoices", auth.RequirePermission("student-billing-policy-batches.create"), auth.RequirePermission("student-invoices.generate"), studentBillingPolicyBatchesHTTP.generateWithInvoices)
 	studentBillingPolicyBatches.GET("/:id", auth.RequirePermission("student-billing-policy-batches.view"), studentBillingPolicyBatchesHTTP.details)
 	studentBillingPolicyBatches.POST("/:id/cancel", auth.RequirePermission("student-billing-policy-batches.cancel"), studentBillingPolicyBatchesHTTP.cancel)
 	studentInvoicesHTTP := studentInvoicesHandlers{cfg: cfg, db: db}

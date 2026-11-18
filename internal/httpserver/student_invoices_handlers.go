@@ -109,7 +109,13 @@ func (h studentInvoicesHandlers) index(c *gin.Context) {
 	c.HTML(200, "student-invoices/index.html", data)
 }
 func (h studentInvoicesHandlers) createForm(c *gin.Context) {
-	h.renderForm(c, 200, "Tambah Tagihan Mahasiswa", studentInvoiceForm{Number: h.nextNumber(c), StudentID: c.Query("student_id"), SourceType: "MANUAL", DueDate: time.Now().Format("2006-01-02"), Original: "0", Discount: "0", Penalty: "0", Final: "0", Paid: "0"}, "")
+	var activePeriodID int64
+	_ = h.db.QueryRowContext(c.Request.Context(), `SELECT id FROM academic_periods WHERE is_active=1 ORDER BY start_date DESC LIMIT 1`).Scan(&activePeriodID)
+	periodID := ""
+	if activePeriodID > 0 {
+		periodID = strconv.FormatInt(activePeriodID, 10)
+	}
+	h.renderForm(c, 200, "Tambah Tagihan Mahasiswa", studentInvoiceForm{Number: h.nextNumber(c), StudentID: c.Query("student_id"), PeriodID: periodID, SourceType: "MANUAL", DueDate: time.Now().Format("2006-01-02"), Original: "0", Discount: "0", Penalty: "0", Final: "0", Paid: "0"}, "")
 }
 func (h studentInvoicesHandlers) create(c *gin.Context) {
 	p := auth.CurrentPrincipal(c)
@@ -118,6 +124,14 @@ func (h studentInvoicesHandlers) create(c *gin.Context) {
 		return
 	}
 	f := invoiceFormFromRequest(c)
+	// This endpoint creates manual/special invoices only. Policy invoices are
+	// generated through assignments so their policy and schedule links stay valid.
+	f.SourceType = "MANUAL"
+	f.AssignmentID = ""
+	f.ScheduleID = ""
+	f.Sequence = ""
+	f.Discount = "0"
+	f.Penalty = "0"
 	f.Paid = "0"
 	f.Final = invoiceFinal(f)
 	f.Status = determineInvoiceStatus("", f.Final, f.Paid, f.DueDate)
@@ -435,8 +449,6 @@ func (h studentInvoicesHandlers) renderForm(c *gin.Context, status int, title st
 	data["Students"] = h.options(c, `SELECT id,CONCAT(nim,' - ',name) FROM students ORDER BY name`)
 	data["Periods"] = h.options(c, `SELECT id,CONCAT(code,' - ',academic_year) FROM academic_periods ORDER BY start_date DESC`)
 	data["ChargeTypes"] = h.options(c, `SELECT id,CONCAT(code,' - ',name) FROM charge_types ORDER BY name`)
-	data["Assignments"] = h.options(c, `SELECT sbp.id,CONCAT(s.nim,' - ',s.name,' | ',bp.code) FROM student_billing_policies sbp JOIN students s ON s.id=sbp.student_id JOIN billing_policies bp ON bp.id=sbp.billing_policy_id WHERE sbp.status='ACTIVE' ORDER BY s.name`)
-	data["Schedules"] = h.options(c, `SELECT bps.id,CONCAT(bp.code,' | Termin ',bps.sequence_no,' - ',bps.description) FROM billing_policy_schedules bps JOIN billing_policies bp ON bp.id=bps.billing_policy_id ORDER BY bps.due_date`)
 	data["IsEdit"] = f.ID > 0
 	data["Error"] = message
 	c.Header("Cache-Control", "no-store")

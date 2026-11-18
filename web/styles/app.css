@@ -319,3 +319,6 @@
   .privacy-card h2 { @apply mt-2 text-2xl font-bold text-slate-950; }
   .privacy-card > p { @apply mt-4 leading-7; }
 }
+
+/* The currency prefix occupies its own column outside the input. */
+#billing-total-amount, #schedule-amount { min-width: 0; flex: 1; margin-top: 0 !important; }
