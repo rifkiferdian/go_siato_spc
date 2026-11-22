@@ -20,7 +20,11 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	router := gin.New()
 	authService := auth.NewService(db, cfg.Environment == "production", cfg.PasswordPepper)
 	router.Use(gin.Logger(), gin.Recovery(), authService.LoadPrincipal())
-	templates := template.Must(template.New("").Funcs(template.FuncMap{"dict": func() map[string]string { return map[string]string{} }}).ParseGlob(filepath.FromSlash("web/templates/*/*.html")))
+	templates := template.Must(template.New("").Funcs(template.FuncMap{
+		"dict": func() map[string]string { return map[string]string{} },
+		"inc":  func(value int) int { return value + 1 },
+		"add":  func(a, b int) int { return a + b },
+	}).ParseGlob(filepath.FromSlash("web/templates/*/*.html")))
 	template.Must(templates.ParseGlob(filepath.FromSlash("web/templates/partials/*/*.html")))
 	router.SetHTMLTemplate(templates)
 	router.Static("/static", "./web/static")

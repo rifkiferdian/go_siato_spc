@@ -25,7 +25,7 @@ type studentsHandlers struct {
 type studentItem struct {
 	ID                                                                                                int64
 	NIM, Name, ProgramCode, ProgramName, CategoryName, CohortClass, Status, StatusLabel, Email, Phone string
-	CohortYear                                                                                        int
+	CohortYear, Number                                                                                int
 }
 type studentOption struct {
 	ID    int64
@@ -54,36 +54,46 @@ type studentForm struct {
 }
 
 func (h studentsHandlers) index(c *gin.Context) {
+	const pageSize = 25
+
 	p := auth.CurrentPrincipal(c)
 	search := strings.TrimSpace(c.Query("search"))
 	year := strings.TrimSpace(c.Query("cohort_year"))
 	class := strings.TrimSpace(c.Query("cohort_class"))
 	program := strings.TrimSpace(c.Query("study_program_id"))
 	category := strings.TrimSpace(c.Query("student_category_id"))
-	query := `SELECT s.id,s.nim,s.name,sp.code,sp.name,COALESCE(sc.name,''),s.cohort_year,COALESCE(s.cohort_year_class,''),s.status,COALESCE(s.email,''),COALESCE(s.phone_number,'') FROM students s JOIN study_programs sp ON sp.id=s.study_program_id LEFT JOIN student_categories sc ON sc.id=s.student_category_id WHERE 1=1`
+	fromWhere := ` FROM students s JOIN study_programs sp ON sp.id=s.study_program_id LEFT JOIN student_categories sc ON sc.id=s.student_category_id WHERE 1=1`
 	args := []any{}
 	if search != "" {
-		query += ` AND (s.nim LIKE ? OR s.name LIKE ?)`
+		fromWhere += ` AND (s.nim LIKE ? OR s.name LIKE ?)`
 		args = append(args, "%"+search+"%", "%"+search+"%")
 	}
 	if parsePositiveID(year) > 0 {
-		query += ` AND s.cohort_year=?`
+		fromWhere += ` AND s.cohort_year=?`
 		args = append(args, year)
 	}
 	if class != "" {
-		query += ` AND s.cohort_year_class=?`
+		fromWhere += ` AND s.cohort_year_class=?`
 		args = append(args, class)
 	}
 	if parsePositiveID(program) > 0 {
-		query += ` AND s.study_program_id=?`
+		fromWhere += ` AND s.study_program_id=?`
 		args = append(args, program)
 	}
 	if parsePositiveID(category) > 0 {
-		query += ` AND s.student_category_id=?`
+		fromWhere += ` AND s.student_category_id=?`
 		args = append(args, category)
 	}
-	query += ` ORDER BY s.cohort_year DESC,s.nim`
-	rows, err := h.db.QueryContext(c.Request.Context(), query, args...)
+	var filteredTotal int
+	if err := h.db.QueryRowContext(c.Request.Context(), `SELECT COUNT(*)`+fromWhere, args...).Scan(&filteredTotal); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	pagination := newPagination(c, filteredTotal, pageSize, "/students")
+	offset := pagination.Offset
+	query := `SELECT s.id,s.nim,s.name,sp.code,sp.name,COALESCE(sc.name,''),s.cohort_year,COALESCE(s.cohort_year_class,''),s.status,COALESCE(s.email,''),COALESCE(s.phone_number,'')` + fromWhere + ` ORDER BY s.cohort_year DESC,s.nim LIMIT ? OFFSET ?`
+	queryArgs := append(append([]any{}, args...), pageSize, offset)
+	rows, err := h.db.QueryContext(c.Request.Context(), query, queryArgs...)
 	if err != nil {
 		c.AbortWithError(500, err)
 		return
@@ -97,6 +107,7 @@ func (h studentsHandlers) index(c *gin.Context) {
 			return
 		}
 		x.StatusLabel = studentStatusLabel(x.Status)
+		x.Number = offset + len(items) + 1
 		items = append(items, x)
 	}
 	var metrics studentMetrics
@@ -119,6 +130,7 @@ func (h studentsHandlers) index(c *gin.Context) {
 	data["SelectedProgram"] = program
 	data["SelectedCategory"] = category
 	data["Status"] = c.Query("status")
+	applyPagination(data, pagination, filteredTotal)
 	data["CanCreate"] = p.HasRole("Super Admin") || p.HasPermission("students.create")
 	data["CanUpdate"] = p.HasRole("Super Admin") || p.HasPermission("students.update")
 	data["CanDelete"] = p.HasRole("Super Admin") || p.HasPermission("students.delete")

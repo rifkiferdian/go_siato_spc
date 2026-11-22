@@ -36,6 +36,8 @@ type billingPolicyForm struct {
 }
 
 func (h billingPoliciesHandlers) index(c *gin.Context) {
+	const pageSize = 20
+
 	p := auth.CurrentPrincipal(c)
 	search := strings.TrimSpace(c.Query("search"))
 	period := c.Query("academic_period_id")
@@ -72,8 +74,17 @@ func (h billingPoliciesHandlers) index(c *gin.Context) {
 		q += ` AND bp.cohort_year_class=?`
 		args = append(args, class)
 	}
-	q += ` GROUP BY bp.id,bp.code,bp.name,ct.name,ap.code,sp.name,sc.name,bp.cohort_year,bp.cohort_year_class,bp.payment_method,bp.total_amount,bp.installment_count,bp.is_active ORDER BY ap.start_date DESC,bp.name`
-	rows, err := h.db.QueryContext(c.Request.Context(), q, args...)
+	groupBy := ` GROUP BY bp.id,bp.code,bp.name,ct.name,ap.code,sp.name,sc.name,bp.cohort_year,bp.cohort_year_class,bp.payment_method,bp.total_amount,bp.installment_count,bp.is_active`
+	var filteredTotal int
+	countQuery := `SELECT COUNT(DISTINCT bp.id)` + q[strings.Index(q, " FROM "):]
+	if err := h.db.QueryRowContext(c.Request.Context(), countQuery, args...).Scan(&filteredTotal); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	pagination := newPagination(c, filteredTotal, pageSize, "/billing-policies")
+	q += groupBy + ` ORDER BY ap.start_date DESC,bp.name LIMIT ? OFFSET ?`
+	queryArgs := append(append([]any{}, args...), pageSize, pagination.Offset)
+	rows, err := h.db.QueryContext(c.Request.Context(), q, queryArgs...)
 	if err != nil {
 		c.AbortWithError(500, err)
 		return
@@ -114,6 +125,7 @@ func (h billingPoliciesHandlers) index(c *gin.Context) {
 	data["SelectedYear"] = year
 	data["SelectedClass"] = class
 	data["Status"] = c.Query("status")
+	applyPagination(data, pagination, filteredTotal)
 	data["CanCreate"] = p.HasRole("Super Admin") || p.HasPermission("billing-policies.create")
 	data["CanUpdate"] = p.HasRole("Super Admin") || p.HasPermission("billing-policies.update")
 	data["CanDelete"] = p.HasRole("Super Admin") || p.HasPermission("billing-policies.delete")

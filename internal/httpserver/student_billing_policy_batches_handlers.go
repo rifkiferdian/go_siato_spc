@@ -62,15 +62,22 @@ func createOrReactivateAutomaticAssignment(ctx context.Context, tx *sql.Tx, stud
 }
 
 func (h studentBillingPolicyBatchesHandlers) index(c *gin.Context) {
+	const pageSize = 20
+
 	p := auth.CurrentPrincipal(c)
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT b.id,b.batch_number,bp.code,bp.name,DATE_FORMAT(CONVERT_TZ(b.created_at,'+00:00','+07:00'),'%d %b %Y %H:%i'),b.status,b.total_candidates,b.total_created,b.total_skipped,b.total_failed FROM student_billing_policy_batches b JOIN billing_policies bp ON bp.id=b.billing_policy_id ORDER BY b.created_at DESC LIMIT 100`)
+	metrics := struct{ Total, Created, Skipped int }{}
+	if err := h.db.QueryRowContext(c.Request.Context(), `SELECT COUNT(*),COALESCE(SUM(total_created),0),COALESCE(SUM(total_skipped),0) FROM student_billing_policy_batches`).Scan(&metrics.Total, &metrics.Created, &metrics.Skipped); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	pagination := newPagination(c, metrics.Total, pageSize, "/student-billing-policy-batches")
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT b.id,b.batch_number,bp.code,bp.name,DATE_FORMAT(CONVERT_TZ(b.created_at,'+00:00','+07:00'),'%d %b %Y %H:%i'),b.status,b.total_candidates,b.total_created,b.total_skipped,b.total_failed FROM student_billing_policy_batches b JOIN billing_policies bp ON bp.id=b.billing_policy_id ORDER BY b.created_at DESC LIMIT ? OFFSET ?`, pageSize, pagination.Offset)
 	if err != nil {
 		c.AbortWithError(500, err)
 		return
 	}
 	defer rows.Close()
 	items := []billingBatchItem{}
-	metrics := struct{ Total, Created, Skipped int }{}
 	for rows.Next() {
 		var x billingBatchItem
 		if err = rows.Scan(&x.ID, &x.Number, &x.PolicyCode, &x.PolicyName, &x.CreatedAt, &x.Status, &x.TotalCandidates, &x.TotalCreated, &x.TotalSkipped, &x.TotalFailed); err != nil {
@@ -79,14 +86,12 @@ func (h studentBillingPolicyBatchesHandlers) index(c *gin.Context) {
 		}
 		x.StatusLabel = batchStatusLabel(x.Status)
 		items = append(items, x)
-		metrics.Total++
-		metrics.Created += x.TotalCreated
-		metrics.Skipped += x.TotalSkipped
 	}
 	data := h.baseData(p, "Penetapan Massal")
 	data["Items"] = items
 	data["Metrics"] = metrics
 	data["Status"] = c.Query("status")
+	applyPagination(data, pagination, metrics.Total)
 	data["CanCreate"] = p.HasRole("Super Admin") || p.HasPermission("student-billing-policy-batches.create")
 	c.Header("Cache-Control", "no-store")
 	c.HTML(200, "student-billing-policy-batches/index.html", data)

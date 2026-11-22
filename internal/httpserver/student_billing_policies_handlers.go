@@ -36,6 +36,8 @@ type studentBillingPolicyForm struct {
 }
 
 func (h studentBillingPoliciesHandlers) index(c *gin.Context) {
+	const pageSize = 20
+
 	p := auth.CurrentPrincipal(c)
 	search := strings.TrimSpace(c.Query("search"))
 	status := strings.ToUpper(strings.TrimSpace(c.Query("status")))
@@ -53,8 +55,16 @@ func (h studentBillingPoliciesHandlers) index(c *gin.Context) {
 		q += ` AND sbp.status=?`
 		args = append(args, status)
 	}
-	q += ` ORDER BY sbp.assigned_at DESC,s.name`
-	rows, err := h.db.QueryContext(c.Request.Context(), q, args...)
+	var filteredTotal int
+	countQuery := `SELECT COUNT(*)` + q[strings.Index(q, " FROM "):]
+	if err := h.db.QueryRowContext(c.Request.Context(), countQuery, args...).Scan(&filteredTotal); err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
+	pagination := newPagination(c, filteredTotal, pageSize, "/student-billing-policies")
+	q += ` ORDER BY sbp.assigned_at DESC,s.name LIMIT ? OFFSET ?`
+	queryArgs := append(append([]any{}, args...), pageSize, pagination.Offset)
+	rows, err := h.db.QueryContext(c.Request.Context(), q, queryArgs...)
 	if err != nil {
 		c.AbortWithError(500, err)
 		return
@@ -85,6 +95,7 @@ func (h studentBillingPoliciesHandlers) index(c *gin.Context) {
 	data["Search"] = search
 	data["SelectedStatus"] = status
 	data["Status"] = c.Query("result")
+	applyPagination(data, pagination, filteredTotal)
 	data["CanCreate"] = p.HasRole("Super Admin") || p.HasPermission("student-billing-policies.create")
 	data["CanUpdate"] = p.HasRole("Super Admin") || p.HasPermission("student-billing-policies.update")
 	data["CanDelete"] = p.HasRole("Super Admin") || p.HasPermission("student-billing-policies.delete")
