@@ -54,6 +54,10 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 
 	dashboardHTTP := dashboardHandlers{cfg: cfg, db: db}
 	router.GET("/dashboard", auth.RequireAuthentication(), dashboardHTTP.index)
+	reportsHTTP := financialReportsHandlers{cfg: cfg, db: db}
+	reports := router.Group("/reports/financial", auth.RequireAuthentication())
+	reports.GET("", auth.RequirePermission("reports.financial.view"), reportsHTTP.index)
+	reports.GET("/export", auth.RequirePermission("reports.financial.view"), auth.RequirePermission("reports.export"), reportsHTTP.export)
 	accountHTTP := accountHandlers{cfg: cfg}
 	router.GET("/account/settings", auth.RequireAuthentication(), accountHTTP.settings)
 	usersHTTP := usersHandlers{cfg: cfg, db: db, auth: authService}
