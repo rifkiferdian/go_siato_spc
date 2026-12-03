@@ -269,8 +269,13 @@ func (h paymentsHandlers) print(c *gin.Context) {
 		x.QRCode = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
 	}
 	printedAt := time.Now().In(loc)
+	identity, err := loadCampusIdentity(c, h.db)
+	if err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
 	c.Header("Cache-Control", "no-store")
-	c.HTML(200, "payments/print.html", gin.H{"Title": "Kuitansi Pembayaran", "AppName": h.cfg.Name, "Year": printedAt.Year(), "Payment": x, "PrintedAt": formatFullIndonesianDate(printedAt) + " " + printedAt.Format("15:04") + " WIB"})
+	c.HTML(200, "payments/print.html", gin.H{"Title": "Kuitansi Pembayaran", "AppName": h.cfg.Name, "Year": printedAt.Year(), "Payment": x, "Identity": identity, "PrintedAt": formatFullIndonesianDate(printedAt) + " " + printedAt.Format("15:04") + " WIB"})
 }
 
 func payerTypeLabel(value string) string {

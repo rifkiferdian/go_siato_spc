@@ -145,6 +145,9 @@ func buildAdminNavigation(p *auth.Principal) []adminNavGroup {
 	appendGroup("Laporan", "fa-chart-simple", []navCandidate{
 		{"Laporan Keuangan", "/reports/financial", "reports.financial.view"},
 	})
+	appendGroup("Pengaturan", "fa-gear", []navCandidate{
+		{"Identitas Kampus", "/settings/campus", "settings.view"},
+	})
 	return groups
 }
 

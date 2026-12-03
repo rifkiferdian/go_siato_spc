@@ -115,6 +115,19 @@ CREATE TABLE IF NOT EXISTS go_password_reset_tokens (
     CONSTRAINT FK_go_password_reset_tokens_users_user_id
         FOREIGN KEY (user_id) REFERENCES users (Id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`
-	_, err = db.ExecContext(ctx, resetTokensTable)
+	if _, err = db.ExecContext(ctx, resetTokensTable); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS campus_identity (
+		id TINYINT NOT NULL PRIMARY KEY,
+		name VARCHAR(150) NOT NULL,
+		unit_name VARCHAR(150) NOT NULL,
+		address VARCHAR(500) NOT NULL,
+		email VARCHAR(150) NOT NULL,
+		phone VARCHAR(50) NOT NULL,
+		logo LONGBLOB NULL,
+		logo_mime VARCHAR(30) NULL,
+		updated_at DATETIME(6) NOT NULL
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`)
 	return err
 }

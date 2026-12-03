@@ -28,12 +28,20 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	template.Must(templates.ParseGlob(filepath.FromSlash("web/templates/partials/*/*.html")))
 	router.SetHTMLTemplate(templates)
 	router.Static("/static", "./web/static")
+	identityHTTP := campusIdentityHandlers{cfg: cfg, db: db}
+	router.GET("/campus-logo", identityHTTP.logo)
 
 	router.GET("/", func(c *gin.Context) {
+		identity, err := loadCampusIdentity(c, db)
+		if err != nil {
+			c.AbortWithError(500, err)
+			return
+		}
 		c.HTML(http.StatusOK, "home/index.html", gin.H{
-			"Title":   "Beranda",
-			"AppName": cfg.Name,
-			"Year":    time.Now().Year(),
+			"Title":    "Beranda",
+			"AppName":  cfg.Name,
+			"Year":     time.Now().Year(),
+			"Identity": identity,
 		})
 	})
 
@@ -59,6 +67,9 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	reports.GET("", auth.RequirePermission("reports.financial.view"), reportsHTTP.index)
 	reports.GET("/export", auth.RequirePermission("reports.financial.view"), auth.RequirePermission("reports.export"), reportsHTTP.export)
 	accountHTTP := accountHandlers{cfg: cfg}
+	settings := router.Group("/settings/campus", auth.RequireAuthentication())
+	settings.GET("", auth.RequirePermission("settings.view"), identityHTTP.index)
+	settings.POST("", auth.RequirePermission("settings.update"), identityHTTP.update)
 	router.GET("/account/settings", auth.RequireAuthentication(), accountHTTP.settings)
 	usersHTTP := usersHandlers{cfg: cfg, db: db, auth: authService}
 	users := router.Group("/users", auth.RequireAuthentication())

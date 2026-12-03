@@ -7,7 +7,7 @@
 <div class="no-print mx-auto flex max-w-[210mm] justify-end px-2 py-4"><button type="button" onclick="window.print()" class="rounded-lg bg-[#8e1a8e] px-5 py-2 text-sm font-bold text-white shadow-sm"><i class="fa-solid fa-print mr-2"></i>Cetak Tagihan</button></div>
 <main class="invoice-sheet mx-auto bg-white px-[14mm] py-[14mm] shadow-xl">
   <header class="flex items-start justify-between border-b-2 border-[#8e1a8e] pb-5">
-    <div><h1 class="text-[22px] font-black tracking-[.08em] text-[#7412c9]">SIATO SPC</h1><p class="mt-1.5 text-[10px] text-slate-600">Administrasi Keuangan Mahasiswa</p></div>
+    <div class="flex items-center gap-3">{{ if .Identity.HasLogo }}<img src="/campus-logo" alt="Logo kampus" class="max-h-14 max-w-16 object-contain">{{ end }}<div><h1 class="text-[17px] font-black text-[#7412c9]">{{ .Identity.Name }}</h1><p class="mt-1.5 text-[10px] text-slate-600">{{ .Identity.UnitName }}</p>{{ if .Identity.Address }}<p class="text-[9px] text-slate-500">{{ .Identity.Address }}</p>{{ end }}</div></div>
     <div class="text-right"><h2 class="text-[17px] font-black">Dokumen Tagihan</h2><p class="mt-1.5 text-[10px] text-slate-500">{{.Invoice.Number}}</p></div>
   </header>
 

@@ -316,8 +316,13 @@ func (h studentInvoicesHandlers) print(c *gin.Context) {
 		view.QRCode = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
 	}
 	printedAt := time.Now().In(jakarta)
+	identity, err := loadCampusIdentity(c, h.db)
+	if err != nil {
+		c.AbortWithError(500, err)
+		return
+	}
 	c.Header("Cache-Control", "no-store")
-	c.HTML(200, "student-invoices/print.html", gin.H{"Title": "Dokumen Tagihan", "AppName": h.cfg.Name, "Year": printedAt.Year(), "Invoice": view, "PrintedAt": formatFullIndonesianDate(printedAt) + " " + printedAt.Format("15:04") + " WIB"})
+	c.HTML(200, "student-invoices/print.html", gin.H{"Title": "Dokumen Tagihan", "AppName": h.cfg.Name, "Year": printedAt.Year(), "Invoice": view, "Identity": identity, "PrintedAt": formatFullIndonesianDate(printedAt) + " " + printedAt.Format("15:04") + " WIB"})
 }
 
 func formatFullIndonesianDate(value time.Time) string {

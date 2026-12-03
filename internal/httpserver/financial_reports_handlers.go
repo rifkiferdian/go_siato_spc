@@ -237,8 +237,13 @@ func (h financialReportsHandlers) export(c *gin.Context) {
 		}
 	}
 	if format == "pdf" {
+		identity, identityErr := loadCampusIdentity(c, h.db)
+		if identityErr != nil {
+			c.AbortWithError(500, identityErr)
+			return
+		}
 		c.Header("Content-Disposition", fmt.Sprintf("inline; filename=laporan-%s.html", tab))
-		c.HTML(200, "reports/print.html", gin.H{"Tab": tab, "ReportTitle": reportTitle(tab), "Rows": rows, "RowCount": len(rows), "Totals": totals, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "PeriodLabel": periodLabel, "ProgramLabel": programLabel, "PrintedAt": time.Now().Format("02/01/2006 15:04")})
+		c.HTML(200, "reports/print.html", gin.H{"Tab": tab, "ReportTitle": reportTitle(tab), "Rows": rows, "RowCount": len(rows), "Totals": totals, "Identity": identity, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "PeriodLabel": periodLabel, "ProgramLabel": programLabel, "PrintedAt": time.Now().Format("02/01/2006 15:04")})
 		return
 	}
 	c.Header("Content-Type", "text/csv; charset=utf-8")
