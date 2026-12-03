@@ -40,6 +40,26 @@ func reportTab(raw string) string {
 	return "summary"
 }
 func reportAmount(n float64) string { return formatRupiah(n) }
+func reportPaymentDates(c *gin.Context) (string, string) {
+	if reportTab(c.Query("tab")) != "payments" {
+		return "", ""
+	}
+	if c.Query("date_preset") == "today" {
+		jakarta, _ := time.LoadLocation("Asia/Jakarta")
+		today := time.Now().In(jakarta).Format("2006-01-02")
+		return today, today
+	}
+	valid := func(value string) string {
+		if value == "" {
+			return ""
+		}
+		if date, err := time.Parse("2006-01-02", value); err == nil && date.Format("2006-01-02") == value {
+			return value
+		}
+		return ""
+	}
+	return valid(c.Query("date_from")), valid(c.Query("date_to"))
+}
 func reportTitle(tab string) string {
 	switch tab {
 	case "invoices":
@@ -79,6 +99,15 @@ func (h financialReportsHandlers) filters(c *gin.Context) (string, string, []any
 		invoiceArgs = append(invoiceArgs, program)
 		paymentWhere += " AND s.study_program_id=?"
 		paymentArgs = append(paymentArgs, program)
+	}
+	from, to := reportPaymentDates(c)
+	if from != "" {
+		paymentWhere += " AND p.payment_date>=?"
+		paymentArgs = append(paymentArgs, from)
+	}
+	if to != "" {
+		paymentWhere += " AND p.payment_date<DATE_ADD(?,INTERVAL 1 DAY)"
+		paymentArgs = append(paymentArgs, to)
 	}
 	return period, program, invoiceArgs, invoiceWhere, paymentWhere, paymentArgs
 }
@@ -163,6 +192,7 @@ func (h financialReportsHandlers) index(c *gin.Context) {
 	p := auth.CurrentPrincipal(c)
 	tab := reportTab(c.Query("tab"))
 	period, program, invoiceArgs, invoiceWhere, paymentWhere, paymentArgs := h.filters(c)
+	dateFrom, dateTo := reportPaymentDates(c)
 	totals, err := h.totals(c, invoiceWhere, paymentWhere, invoiceArgs, paymentArgs)
 	if err != nil {
 		c.AbortWithError(500, err)
@@ -201,6 +231,12 @@ func (h financialReportsHandlers) index(c *gin.Context) {
 	}
 	jakarta, _ := time.LoadLocation("Asia/Jakarta")
 	d := gin.H{"Title": "Laporan Keuangan", "AppName": h.cfg.Name, "Year": time.Now().Year(), "User": p, "RoleLabel": role, "Initial": firstInitial(p.UserName), "CurrentDate": formatIndonesianDate(time.Now().In(jakarta)), "NavGroups": buildAdminNavigation(p), "ActiveMenu": "reports", "Tab": tab, "Period": period, "Program": program, "Periods": periods, "Programs": programs, "Rows": rows, "Totals": totals, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "CanExport": p.HasRole("Super Admin") || p.HasPermission("reports.export")}
+	d["DateFrom"], d["DateTo"] = dateFrom, dateTo
+	d["IsToday"] = c.Query("date_preset") == "today" && tab == "payments"
+	d["PaymentDateNote"] = "Seluruh tanggal pembayaran"
+	if dateFrom != "" || dateTo != "" {
+		d["PaymentDateNote"] = "Tanggal bayar: " + dateFrom + " s.d. " + dateTo
+	}
 	applyPagination(d, pagination, total)
 	values := url.Values{}
 	if period != "" {
@@ -208,6 +244,18 @@ func (h financialReportsHandlers) index(c *gin.Context) {
 	}
 	if program != "" {
 		values.Set("study_program_id", program)
+	}
+	if tab == "payments" {
+		if c.Query("date_preset") == "today" {
+			values.Set("date_preset", "today")
+		} else {
+			if dateFrom != "" {
+				values.Set("date_from", dateFrom)
+			}
+			if dateTo != "" {
+				values.Set("date_to", dateTo)
+			}
+		}
 	}
 	d["FilterQuery"] = values.Encode()
 	c.Header("Cache-Control", "no-store")
@@ -223,6 +271,11 @@ func (h financialReportsHandlers) export(c *gin.Context) {
 		return
 	}
 	periodLabel, programLabel := h.filterLabels(c)
+	dateFrom, dateTo := reportPaymentDates(c)
+	dateLabel := "Seluruh tanggal pembayaran"
+	if dateFrom != "" || dateTo != "" {
+		dateLabel = "Tanggal bayar: " + dateFrom + " s.d. " + dateTo
+	}
 	totals, err := h.totals(c, invoiceWhere, paymentWhere, invoiceArgs, paymentArgs)
 	if err != nil {
 		c.AbortWithError(500, err)
@@ -243,7 +296,7 @@ func (h financialReportsHandlers) export(c *gin.Context) {
 			return
 		}
 		c.Header("Content-Disposition", fmt.Sprintf("inline; filename=laporan-%s.html", tab))
-		c.HTML(200, "reports/print.html", gin.H{"Tab": tab, "ReportTitle": reportTitle(tab), "Rows": rows, "RowCount": len(rows), "Totals": totals, "Identity": identity, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "PeriodLabel": periodLabel, "ProgramLabel": programLabel, "PrintedAt": time.Now().Format("02/01/2006 15:04")})
+		c.HTML(200, "reports/print.html", gin.H{"Tab": tab, "ReportTitle": reportTitle(tab), "Rows": rows, "RowCount": len(rows), "Totals": totals, "Identity": identity, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "PeriodLabel": periodLabel, "ProgramLabel": programLabel, "PaymentDateNote": dateLabel, "PrintedAt": time.Now().Format("02/01/2006 15:04")})
 		return
 	}
 	c.Header("Content-Type", "text/csv; charset=utf-8")
@@ -253,6 +306,9 @@ func (h financialReportsHandlers) export(c *gin.Context) {
 	w.Comma = ';'
 	w.Write([]string{reportTitle(tab)})
 	w.Write([]string{"Periode akademik", periodLabel, "Program studi", programLabel})
+	if tab == "payments" {
+		w.Write([]string{"Tanggal pembayaran", dateLabel})
+	}
 	if tab == "summary" {
 		w.Write([]string{"Indikator", "Jumlah", "Nominal (Rp)"})
 		w.Write([]string{"Tagihan", strconv.Itoa(totals.InvoiceCount), strconv.FormatFloat(totals.Invoices, 'f', 2, 64)})
