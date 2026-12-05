@@ -41,7 +41,7 @@ func reportTab(raw string) string {
 }
 func reportAmount(n float64) string { return formatRupiah(n) }
 func reportPaymentDates(c *gin.Context) (string, string) {
-	if reportTab(c.Query("tab")) != "payments" {
+	if reportTab(c.Query("tab")) != "payments" && c.FullPath() != "/reports/payments" && c.FullPath() != "/reports/payments/export" {
 		return "", ""
 	}
 	if c.Query("date_preset") == "today" {
@@ -191,6 +191,15 @@ func (h financialReportsHandlers) rows(c *gin.Context, tab, invoiceWhere, paymen
 func (h financialReportsHandlers) index(c *gin.Context) {
 	p := auth.CurrentPrincipal(c)
 	tab := reportTab(c.Query("tab"))
+	isPaymentReport := c.FullPath() == "/reports/payments"
+	if isPaymentReport {
+		tab = "payments"
+	} else if tab == "payments" {
+		values := c.Request.URL.Query()
+		values.Del("tab")
+		c.Redirect(http.StatusSeeOther, "/reports/payments?"+values.Encode())
+		return
+	}
 	period, program, invoiceArgs, invoiceWhere, paymentWhere, paymentArgs := h.filters(c)
 	dateFrom, dateTo := reportPaymentDates(c)
 	totals, err := h.totals(c, invoiceWhere, paymentWhere, invoiceArgs, paymentArgs)
@@ -209,14 +218,18 @@ func (h financialReportsHandlers) index(c *gin.Context) {
 		return
 	}
 	rows, total := []financialReportRow{}, 0
-	pagination := newPagination(c, 0, 20, "/reports/financial")
+	pagePath := "/reports/financial"
+	if isPaymentReport {
+		pagePath = "/reports/payments"
+	}
+	pagination := newPagination(c, 0, 20, pagePath)
 	if tab != "summary" {
 		rows, total, err = h.rows(c, tab, invoiceWhere, paymentWhere, invoiceArgs, paymentArgs, 20, 0)
 		if err != nil {
 			c.AbortWithError(500, err)
 			return
 		}
-		pagination = newPagination(c, total, 20, "/reports/financial")
+		pagination = newPagination(c, total, 20, pagePath)
 		if pagination.Offset > 0 {
 			rows, total, err = h.rows(c, tab, invoiceWhere, paymentWhere, invoiceArgs, paymentArgs, 20, pagination.Offset)
 			if err != nil {
@@ -230,7 +243,11 @@ func (h financialReportsHandlers) index(c *gin.Context) {
 		role = "Admin Keuangan"
 	}
 	jakarta, _ := time.LoadLocation("Asia/Jakarta")
-	d := gin.H{"Title": "Laporan Keuangan", "AppName": h.cfg.Name, "Year": time.Now().Year(), "User": p, "RoleLabel": role, "Initial": firstInitial(p.UserName), "CurrentDate": formatIndonesianDate(time.Now().In(jakarta)), "NavGroups": buildAdminNavigation(p), "ActiveMenu": "reports", "Tab": tab, "Period": period, "Program": program, "Periods": periods, "Programs": programs, "Rows": rows, "Totals": totals, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "CanExport": p.HasRole("Super Admin") || p.HasPermission("reports.export")}
+	pageTitle, activeMenu := "Laporan Keuangan", "reports"
+	if isPaymentReport {
+		pageTitle, activeMenu = "Rekap Pembayaran", "reports/payments"
+	}
+	d := gin.H{"Title": pageTitle, "AppName": h.cfg.Name, "Year": time.Now().Year(), "User": p, "RoleLabel": role, "Initial": firstInitial(p.UserName), "CurrentDate": formatIndonesianDate(time.Now().In(jakarta)), "NavGroups": buildAdminNavigation(p), "ActiveMenu": activeMenu, "Tab": tab, "Period": period, "Program": program, "Periods": periods, "Programs": programs, "Rows": rows, "Totals": totals, "InvoiceTotal": reportAmount(totals.Invoices), "PaymentTotal": reportAmount(totals.Payments), "OutstandingTotal": reportAmount(totals.Outstanding), "OverdueTotal": reportAmount(totals.Overdue), "CanExport": p.HasRole("Super Admin") || p.HasPermission("reports.export")}
 	d["DateFrom"], d["DateTo"] = dateFrom, dateTo
 	d["IsToday"] = c.Query("date_preset") == "today" && tab == "payments"
 	d["PaymentDateNote"] = "Seluruh tanggal pembayaran"
@@ -259,11 +276,23 @@ func (h financialReportsHandlers) index(c *gin.Context) {
 	}
 	d["FilterQuery"] = values.Encode()
 	c.Header("Cache-Control", "no-store")
-	c.HTML(http.StatusOK, "reports/financial.html", d)
+	if isPaymentReport {
+		c.HTML(http.StatusOK, "reports/payments.html", d)
+	} else {
+		c.HTML(http.StatusOK, "reports/financial.html", d)
+	}
 }
 
 func (h financialReportsHandlers) export(c *gin.Context) {
 	tab := reportTab(c.Query("tab"))
+	if c.FullPath() == "/reports/payments/export" {
+		tab = "payments"
+	} else if tab == "payments" {
+		values := c.Request.URL.Query()
+		values.Del("tab")
+		c.Redirect(http.StatusSeeOther, "/reports/payments/export?"+values.Encode())
+		return
+	}
 	format := c.Query("format")
 	_, _, invoiceArgs, invoiceWhere, paymentWhere, paymentArgs := h.filters(c)
 	if format != "excel" && format != "pdf" {
