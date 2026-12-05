@@ -129,5 +129,37 @@ CREATE TABLE IF NOT EXISTS go_password_reset_tokens (
 		logo_mime VARCHAR(30) NULL,
 		updated_at DATETIME(6) NOT NULL
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS prospective_students (
+	 id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+	 pmb_registration_id VARCHAR(100) NOT NULL,
+	 pmb_person_id VARCHAR(100) NULL,
+	 application_number VARCHAR(50) NOT NULL,
+	 name VARCHAR(150) NOT NULL,
+	 intake_year INT NOT NULL,
+	 admission_wave VARCHAR(100) NOT NULL DEFAULT '',
+	 admission_path VARCHAR(100) NOT NULL DEFAULT '',
+	 pmb_program_code VARCHAR(50) NOT NULL DEFAULT '',
+	 program_name VARCHAR(150) NOT NULL DEFAULT '',
+	 study_program_id BIGINT NULL,
+	 education_level VARCHAR(30) NOT NULL DEFAULT '',
+	 class_program VARCHAR(100) NOT NULL DEFAULT '',
+	 phone VARCHAR(50) NOT NULL DEFAULT '',
+	 email VARCHAR(150) NOT NULL DEFAULT '',
+	 status VARCHAR(50) NOT NULL DEFAULT 'REGISTERED',
+	 nim VARCHAR(30) NOT NULL DEFAULT '',
+	 student_id BIGINT NULL,
+	 source_updated_at DATETIME(6) NULL,
+	 synced_at DATETIME(6) NULL,
+	 created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+	 updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+	 UNIQUE KEY UX_cmhs_pmb_registration (pmb_registration_id),
+	 UNIQUE KEY UX_cmhs_intake_application (intake_year,application_number),
+	 KEY IX_cmhs_intake_status (intake_year,status),
+	 KEY IX_cmhs_program (study_program_id),
+	 KEY IX_cmhs_student (student_id)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`)
 	return err
 }

@@ -125,6 +125,9 @@ func buildAdminNavigation(p *auth.Principal) []adminNavGroup {
 		{"Jenis Biaya", "/charge-types", "charge-types.view"},
 		{"Mahasiswa", "/students", "students.view"},
 	})
+	appendGroup("Penerimaan Mahasiswa", "fa-user-graduate", []navCandidate{
+		{"Calon Mahasiswa", "/prospective-students", "students.view"},
+	})
 	appendGroup("Kebijakan Tagihan", "fa-file-invoice", []navCandidate{
 		{"Tarif & Kebijakan", "/billing-policies", "billing-policies.view"},
 		{"Jadwal Pembayaran", "/billing-policy-schedules", "billing-policy-schedules.view"},

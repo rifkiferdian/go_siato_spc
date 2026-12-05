@@ -125,6 +125,10 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	chargeTypes.POST("/:id/edit", auth.RequirePermission("charge-types.update"), chargeTypesHTTP.update)
 	chargeTypes.POST("/:id/delete", auth.RequirePermission("charge-types.delete"), chargeTypesHTTP.delete)
 	studentsHTTP := studentsHandlers{cfg: cfg, db: db}
+	cmhsHTTP := prospectiveStudentsHandlers{cfg: cfg, db: db}
+	cmhs := router.Group("/prospective-students", auth.RequireAuthentication(), auth.RequirePermission("students.view"))
+	cmhs.GET("", cmhsHTTP.index)
+	cmhs.GET("/:id", cmhsHTTP.details)
 	students := router.Group("/students", auth.RequireAuthentication())
 	students.GET("", auth.RequirePermission("students.view"), studentsHTTP.index)
 	students.GET("/create", auth.RequirePermission("students.create"), studentsHTTP.createForm)
