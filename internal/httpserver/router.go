@@ -129,6 +129,27 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	cmhs := router.Group("/prospective-students", auth.RequireAuthentication(), auth.RequirePermission("students.view"))
 	cmhs.GET("", cmhsHTTP.index)
 	cmhs.GET("/:id", cmhsHTTP.details)
+	ct := cmhsTariffHandlers{cfg: cfg, db: db}
+	cmhs.GET("/:id/invoices", auth.RequirePermission("students.create"), ct.preview)
+	cmhs.POST("/:id/invoices", auth.RequirePermission("students.create"), ct.generate)
+	tr := router.Group("/cmhs-tariffs", auth.RequireAuthentication())
+	tr.GET("", auth.RequirePermission("students.view"), ct.index)
+	tr.GET("/create", auth.RequirePermission("students.create"), ct.form)
+	tr.POST("/create", auth.RequirePermission("students.create"), ct.save)
+	tr.GET("/:id/edit", auth.RequirePermission("students.update"), ct.form)
+	tr.POST("/:id/edit", auth.RequirePermission("students.update"), ct.save)
+	for _, master := range []admissionMasterHandlers{
+		{cfg: cfg, db: db, table: "admission_years", path: "/admission-years", title: "Tahun Penerimaan"},
+		{cfg: cfg, db: db, table: "admission_waves", path: "/admission-waves", title: "Gelombang Penerimaan", wave: true},
+		{cfg: cfg, db: db, table: "admission_paths", path: "/admission-paths", title: "Jalur Masuk"},
+	} {
+		group := router.Group(master.path, auth.RequireAuthentication())
+		group.GET("", auth.RequirePermission("students.view"), master.index)
+		group.GET("/create", auth.RequirePermission("students.create"), master.createForm)
+		group.POST("/create", auth.RequirePermission("students.create"), master.save)
+		group.GET("/:id/edit", auth.RequirePermission("students.update"), master.editForm)
+		group.POST("/:id/edit", auth.RequirePermission("students.update"), master.save)
+	}
 	students := router.Group("/students", auth.RequireAuthentication())
 	students.GET("", auth.RequirePermission("students.view"), studentsHTTP.index)
 	students.GET("/create", auth.RequirePermission("students.create"), studentsHTTP.createForm)

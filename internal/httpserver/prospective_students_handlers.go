@@ -126,6 +126,32 @@ func (h prospectiveStudentsHandlers) details(c *gin.Context) {
 	d := (studentsHandlers{cfg: h.cfg, db: h.db}).baseData(auth.CurrentPrincipal(c), "Detail Calon Mahasiswa")
 	d["ActiveMenu"] = "prospective-students"
 	d["CMHS"] = x
+	p := auth.CurrentPrincipal(c)
+	d["CanCreateInvoice"] = p.HasRole("Super Admin") || p.HasPermission("students.create")
+	rs, billErr := h.db.QueryContext(c, `SELECT id,description,amount,DATE_FORMAT(due_date,'%d/%m/%Y'),status FROM cmhs_invoices WHERE prospective_student_id=? ORDER BY id DESC`, id)
+	if billErr != nil {
+		c.AbortWithError(500, billErr)
+		return
+	}
+	bills := []cmhsBill{}
+	for rs.Next() {
+		var b cmhsBill
+		var amount float64
+		if billErr = rs.Scan(&b.ID, &b.Name, &amount, &b.Due, &b.Status); billErr != nil {
+			rs.Close()
+			c.AbortWithError(500, billErr)
+			return
+		}
+		b.Amount = formatRupiah(amount)
+		bills = append(bills, b)
+	}
+	billErr = rs.Err()
+	rs.Close()
+	if billErr != nil {
+		c.AbortWithError(500, billErr)
+		return
+	}
+	d["Bills"] = bills
 	c.Header("Cache-Control", "no-store")
 	c.HTML(200, "prospective-students/details.html", d)
 }
