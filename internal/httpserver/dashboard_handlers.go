@@ -129,6 +129,8 @@ func buildAdminNavigation(p *auth.Principal) []adminNavGroup {
 		{"Master Penerimaan", "/admission-years", "students.view"},
 		{"Calon Mahasiswa", "/prospective-students", "students.view"},
 		{"Tarif Pendaftaran CMHS", "/cmhs-tariffs", "students.view"},
+		{"Pembayaran CMHS", "/cmhs-payments", "payments.view"},
+		{"Rekap Pembayaran CMHS", "/cmhs-payments/report", "reports.financial.view"},
 	})
 	appendGroup("Kebijakan Tagihan", "fa-file-invoice", []navCandidate{
 		{"Tarif & Kebijakan", "/billing-policies", "billing-policies.view"},

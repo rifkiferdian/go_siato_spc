@@ -67,6 +67,31 @@
 }
 
 @layer utilities {
+  .sidebar-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #b86bb8 #faf3fa;
+    scrollbar-gutter: stable;
+    overscroll-behavior-y: contain;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar-track {
+    background: #faf3fa;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar-thumb {
+    background: #b86bb8;
+    border-radius: 999px;
+    border: 1px solid #faf3fa;
+  }
+
+  .sidebar-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #932093;
+  }
+
   .sidebar-scrollbar-hidden {
     -ms-overflow-style: none;
     scrollbar-width: none;

@@ -130,6 +130,17 @@ func New(cfg config.Config, db *sql.DB) http.Handler {
 	cmhs.GET("", cmhsHTTP.index)
 	cmhs.GET("/:id", cmhsHTTP.details)
 	ct := cmhsTariffHandlers{cfg: cfg, db: db}
+	cp := cmhsPaymentsHandlers{cfg: cfg, db: db}
+	cpg := router.Group("/cmhs-payments", auth.RequireAuthentication())
+	cpg.GET("", auth.RequirePermission("payments.view"), cp.index)
+	cpg.GET("/create", auth.RequirePermission("payments.create"), cp.form)
+	cpg.POST("/create", auth.RequirePermission("payments.create"), cp.create)
+	cpg.GET("/report", auth.RequirePermission("reports.financial.view"), cp.index)
+	cpg.GET("/export", auth.RequirePermission("reports.financial.view"), auth.RequirePermission("reports.export"), cp.export)
+	cpg.GET("/:id/print", auth.RequirePermission("payments.view"), cp.print)
+	cpg.POST("/:id/verify", auth.RequirePermission("payments.verify"), cp.verify)
+	cpg.POST("/:id/reject", auth.RequirePermission("payments.reject"), cp.reject)
+	cpg.POST("/:id/cancel", auth.RequirePermission("payments.cancel"), cp.cancel)
 	cmhs.GET("/:id/invoices", auth.RequirePermission("students.create"), ct.preview)
 	cmhs.POST("/:id/invoices", auth.RequirePermission("students.create"), ct.generate)
 	tr := router.Group("/cmhs-tariffs", auth.RequireAuthentication())
